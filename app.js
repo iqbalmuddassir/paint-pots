@@ -10,7 +10,7 @@ const potHex = (p) => Paint.hexOf(Paint.potArr(p));
 // ---------- saved progress (this browser only) ----------
 const KEY = 'paintpots-v1', GKEY = 'paintpots-gallery-v1', SKEY = 'paintpots-stickers-v1';
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } };
-const store = Object.assign({ done: {}, book: {}, mine: [], solved: 0, sound: true, unlockAll: false, langs: true }, load(KEY, {}));
+const store = Object.assign({ done: {}, book: {}, mine: [], solved: 0, sound: true, unlockAll: false, langs: true, deviceWords: false }, load(KEY, {}));
 let gallery = load(GKEY, []), stickerSet = load(SKEY, {});
 function save() { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) { toast('Could not save progress in this browser'); } }
 function saveSticker(id, url) {
@@ -118,7 +118,7 @@ const Sound = {
     for (let i = 0; i < ids.length; i++) {
       if (this.seqToken !== my) return false;
       if (onItem) onItem(i);
-      const ok = ids[i].startsWith('w:') && DEVICE_WORDS ? await this.speak(ids[i]) : await this.say([ids[i]], null, true);
+      const ok = ids[i].startsWith('w:') && (store.deviceWords || DEVICE_WORDS.has(ids[i])) ? await this.speak(ids[i]) : await this.say([ids[i]], null, true);
       if (!ok || this.seqToken !== my) return false;
     }
     return true;
@@ -909,7 +909,7 @@ function galleryScreen() {
 }
 
 // ----- colors in other languages -----
-const DEVICE_WORDS = true; // device voice for ar/ms/ur
+const DEVICE_WORDS = new Set(['w:ur-brown']); // clips not good yet
 const WORD_ORDER = ['red', 'blue', 'purple', 'yellow', 'orange', 'green', 'white', 'pink', 'black', 'gray', 'brown'];
 const clipFor = (c, l) => (l === 'en' ? (c === 'colors' ? 'colors' : 'pot-' + c) : `w:${l}-${c}`);
 function wordBtn(c, l, cls) {
@@ -927,7 +927,7 @@ let wordCall = 0;
 function sayWords(btns) {
   const my = ++wordCall;
   document.querySelectorAll('.lchip.on, .chip.on, .wl.on').forEach((b) => b.classList.remove('on'));
-  return Sound[DEVICE_WORDS ? 'seq' : 'say'](btns.map((b) => clipFor(b.dataset.c, b.dataset.l)), (i) => {
+  return Sound.seq(btns.map((b) => clipFor(b.dataset.c, b.dataset.l)), (i) => {
     btns.forEach((b, j) => b.classList.toggle('on', i === j));
   }).then((ok) => { if (my === wordCall) btns.forEach((b) => b.classList.remove('on')); return ok; });
 }
@@ -996,11 +996,13 @@ function grownPanel() {
     <p>Progress, stickers and paintings are saved only in this browser. There are no accounts, ads or tracking.</p>
     <button class="plain" type="button" id="gSound">${store.sound ? 'Turn sound off' : 'Turn sound on'}</button>
     <button class="plain" type="button" id="gLangs">${store.langs ? 'Hide Arabic, Malay and Urdu in lessons' : 'Show Arabic, Malay and Urdu in lessons'}</button>
+    <button class="plain" type="button" id="gWordVoice">${store.deviceWords ? 'Use the recorded voice for Arabic, Malay and Urdu' : 'Use the device voice for Arabic, Malay and Urdu'}</button>
     <button class="plain" type="button" id="gUnlock">${store.unlockAll ? 'Lock lessons again (play in order)' : 'Unlock all lessons'}</button>
     <button class="plain" type="button" id="gReset">Reset all progress</button>
     <div class="credits"><b>Credits.</b> Pictures: <a href="https://openmoji.org">OpenMoji</a> (CC BY-SA 4.0). Paint mixing: <a href="https://github.com/rvanwijnen/spectral.js">spectral.js</a> by Ronald van Wijnen (MIT). English voice made with <a href="https://huggingface.co/hexgrad/Kokoro-82M">Kokoro</a> (Apache 2.0). Arabic, Malay and Urdu words voiced with <a href="https://github.com/resemble-ai/chatterbox">Chatterbox Multilingual</a> by Resemble AI (MIT); Urdu is read by its Hindi voice. Fonts: Grandstander, Andika, Noto Kufi Arabic and Noto Nastaliq Urdu (SIL Open Font License).</div>`;
   $('gSound').onclick = () => { setSound(!store.sound); grownPanel(); };
   $('gLangs').onclick = () => { store.langs = !store.langs; save(); grownPanel(); };
+  $('gWordVoice').onclick = () => { store.deviceWords = !store.deviceWords; save(); grownPanel(); toast(store.deviceWords ? 'Words use the device voice' : 'Words use the recorded voice'); };
   $('gUnlock').onclick = () => { store.unlockAll = !store.unlockAll; save(); grownPanel(); };
   $('gReset').onclick = () => ask('Reset all progress, stickers and saved paints?', () => {
     Object.assign(store, { done: {}, book: {}, mine: [], solved: 0, unlockAll: false });

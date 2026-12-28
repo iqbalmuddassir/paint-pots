@@ -24,7 +24,7 @@ A color-learning web app for young kids (about 3 to 7): meet colors, paint pictu
 ## Rules
 
 - Voice is always pre-made MP3 clips played through Web Audio. Never use `speechSynthesis`: it sounds robotic.
-  - Temporary exception, on the user's request: `DEVICE_WORDS = true` in `app.js` has the device voice speak the Arabic, Malay and Urdu words until all their Chatterbox clips are clean. Set it to `false` in the release that ships those clips.
+  - Temporary exception, on the user's request: word clip ids listed in `DEVICE_WORDS` in `app.js` (now only `w:ur-brown`, which Chatterbox says as "bura") are spoken by the device voice. Remove an id once its clip is clean. Grown-ups can switch all three languages to the device voice (`store.deviceWords`, off by default).
 - Any change to spoken text in `data.js` needs its clip remade in the same change:
   - English: `cd tools && .venv/bin/python gen_voice.py` (Kokoro, voice `af_heart`, speed 0.92).
   - Color words: `cd tools && .venv-cb/bin/python gen_words.py [id ...]` (Chatterbox Multilingual; Urdu is read by the Hindi voice from the Devanagari in `urSay`). It keeps the take Whisper hears best; read its report and redo any line marked CHECK.
