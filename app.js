@@ -909,7 +909,7 @@ function galleryScreen() {
 }
 
 // ----- colors in other languages -----
-const DEVICE_WORDS = new Set(['w:ur-brown']); // clips not good yet
+const DEVICE_WORDS = new Set(); // clips not good yet
 const WORD_ORDER = ['red', 'blue', 'purple', 'yellow', 'orange', 'green', 'white', 'pink', 'black', 'gray', 'brown'];
 const clipFor = (c, l) => (l === 'en' ? (c === 'colors' ? 'colors' : 'pot-' + c) : `w:${l}-${c}`);
 function wordBtn(c, l, cls) {
