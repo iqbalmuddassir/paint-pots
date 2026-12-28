@@ -48,7 +48,7 @@ Then open http://localhost:8000.
 ## Tools
 
 - `node tools/check_colors.js` checks that every lesson mix lands on its named color, that no two recipes look alike, and that every voice clip and picture exists.
-- `python3 tools/fetch_art.py` downloads the pictures.
+- `python3 tools/fetch_art.py` downloads the pictures (works from any folder).
 - `tools/gen_voice.py` makes the voice clips with Kokoro. It needs Python 3.10 or newer with `kokoro-onnx` and `soundfile`, the Kokoro model files in `tools/dl/kokoro/`, and `lame`. It only remakes clips whose text changed.
 - `tools/gen_words.py` makes the Arabic, Malay and Urdu color words with Chatterbox Multilingual. It needs Python 3.11 with `chatterbox-tts`, `faster-whisper` and `setuptools<81`, plus `ffmpeg` and `lame`. Whisper transcribes each take, the take is cut down to the word, and the closest take is kept.
 

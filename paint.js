@@ -1,4 +1,4 @@
-// Paint engine: pigment mixing (Kubelka-Munk through spectral.js), a palette to stir, and paper to paint on.
+// Paint engine: mixing, palette, paper
 const Paint = (() => {
   const KEYS = ['red', 'yellow', 'blue', 'white', 'black'];
   const NP = KEYS.length;
@@ -233,7 +233,7 @@ const Paint = (() => {
       }
       return mv;
     }
-    // how evenly mixed: 0 = one color everywhere; this.left = share of spots still far from the mix
+    // 0 = fully mixed; sets this.left
     unmixed() {
       const { F, N } = this;
       const tot = this.S.reduce((s, v) => s + v, 0);

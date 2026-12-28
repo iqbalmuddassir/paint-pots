@@ -19,7 +19,7 @@ for (const s of DATA.steps.filter((x) => x.kind === 'mix')) {
 }
 for (const w of DATA.brownWays) {
   const a = Paint.scoopsArr(w.scoops), n = named(a);
-  if (!/brown|rust|gold/i.test(n.name)) fail(`${w.name} makes ${n.name}`);
+  if (!['Brown', 'Golden brown'].includes(n.name)) fail(`${w.name} makes ${n.name}`);
   else console.log(`ok   ${w.name} = ${Paint.hexOf(a)} named ${n.name}`);
 }
 const book = [];
@@ -31,6 +31,11 @@ for (const b of book) {
 for (let i = 0; i < book.length; i++) for (let j = i + 1; j < book.length; j++) {
   if (Paint.closeTo(book[i].a, book[j].a, 0.035)) fail(`${book[i].name} and ${book[j].name} look the same`);
 }
+for (const [pair, name] of Object.entries(DATA.pairNames)) {
+  const [x, y] = pair.split('-'), b = book.find((v) => v.name === name);
+  if (b && !Paint.closeTo(Paint.scoopsArr({ [x]: 1, [y]: 1 }), b.a)) fail(`pair ${pair} reuses the book name ${name} for another color`);
+}
+for (const k of ['palette', 'paintbrush', 'star', 'rainbow', 'globe']) if (!fs.existsSync(path.join(__dirname, '../media/meet', k + '.svg'))) fail('picture missing: ' + k);
 const voice = JSON.parse(fs.readFileSync(path.join(__dirname, '../media/voice/lines.json'), 'utf8'));
 const lines = require('../data.js').voiceLines();
 for (const id of Object.keys(lines)) if (!fs.existsSync(path.join(__dirname, '../media/voice', id + '.mp3')) || voice[id] !== lines[id]) fail('voice clip missing or old: ' + id);

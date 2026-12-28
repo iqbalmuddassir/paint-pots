@@ -1,6 +1,7 @@
-"""Download the pictures: OpenMoji 17.0.0 color drawings, for the meet cards and the pages to paint.
-Run from inside tools/."""
+"""Download the OpenMoji 17.0.0 pictures."""
 import os, urllib.request
+
+os.chdir(os.path.dirname(os.path.abspath(__file__)))
 
 MEET = {
     'apple': '1F34E', 'strawberry': '1F353', 'ladybug': '1F41E', 'fire-engine': '1F692',
@@ -28,10 +29,14 @@ def get(url, path):
         data = urllib.request.urlopen(url, timeout=30).read()
     except Exception:
         return False
+    for old, new in RECOLOR.get(path, []):
+        data = data.replace(old.encode(), new.encode()).replace(old.upper().encode(), new.encode())
     open(path, 'wb').write(data)
     return True
 
 
+# recolor so the picture reads as its color
+RECOLOR = {'../media/meet/orange.svg': [('#f1b31c', '#f5891f'), ('#e27022', '#d9621a')]}
 miss = [k for k, c in MEET.items() if not get(OPENMOJI.format(c), f'../media/meet/{k}.svg')]
 miss += ['page ' + k for k, c in PAGES.items() if not get(OPENMOJI.format(c), f'../media/pages/{k}.svg')]
 print(len(MEET), 'pictures,', len(PAGES), 'pages; missing:', ', '.join(miss) or 'none')

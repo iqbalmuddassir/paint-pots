@@ -1,6 +1,6 @@
 // Colors, lessons, pictures and voice lines. Mixed colors are computed by paint.js.
 const DATA = {
-  // the five starter pigments (tinting strengths tuned so equal scoops give clear mixes)
+  // starter pigments
   pigments: {
     red: { hex: '#dc1450', strength: 1 },
     yellow: { hex: '#ffd400', strength: 1.8 },
@@ -36,14 +36,14 @@ const DATA = {
     gray: [['elephant', 'A gray elephant!'], ['koala', 'A gray koala!'], ['rock', 'A gray rock!'], ['mouse', 'A gray mouse!']],
     brown: [['bear', 'A brown bear!'], ['chestnut', 'A brown chestnut!'], ['monkey', 'A brown monkey!'], ['cookie', 'A brown cookie!']],
   },
-  // colors too close to each other to use as wrong answers in "find it"
+  // look-alikes, never wrong answers
   lookalike: {
     red: ['pink', 'orange', 'brown'], blue: ['purple', 'gray'], purple: ['blue', 'pink'], yellow: ['orange'],
     orange: ['red', 'yellow', 'brown'], green: [], white: ['gray', 'black'], pink: ['red', 'purple'],
     black: ['gray', 'purple'], gray: ['white', 'black'], brown: ['orange', 'red'],
   },
 
-  // pages to paint: OpenMoji drawings; "paint" lists the fills kids color in
+  // pages to paint; paint = fills to color
   pages: {
     apple: { name: 'apple', paint: ['#ea5a47', '#d22f27'] },
     whale: { name: 'whale', paint: ['#61b2e4'] },
@@ -94,17 +94,17 @@ const DATA = {
     ['Skin colors', [['Light skin tone', { red: 2, yellow: 1, blue: 1, white: 12 }], ['Medium skin tone', { red: 2, yellow: 2, blue: 1, white: 4 }], ['Golden skin tone', { red: 4, yellow: 4, blue: 2, white: 3 }], ['Deep skin tone', { red: 4, yellow: 2, blue: 1, black: 4 }]]],
   ],
 
-  // names for even mixes of two pots (so the mix lab can name them)
+  // names for 1:1 pot mixes
   pairNames: {
-    'red-yellow': 'Orange', 'red-blue': 'Purple', 'red-white': 'Pink', 'red-black': 'Dark red', 'red-orange': 'Red-orange',
+    'red-yellow': 'Orange', 'red-blue': 'Purple', 'red-white': 'Pink', 'red-black': 'Dark red',
     'red-green': 'Brown', 'red-purple': 'Plum', 'yellow-blue': 'Green', 'yellow-white': 'Light yellow', 'yellow-black': 'Olive green',
-    'yellow-orange': 'Golden yellow', 'yellow-green': 'Lime green', 'yellow-purple': 'Mustard', 'blue-white': 'Light blue',
+    'yellow-orange': 'Golden yellow', 'yellow-purple': 'Mustard', 'blue-white': 'Light blue',
     'blue-black': 'Dark blue', 'blue-orange': 'Muddy green', 'blue-green': 'Sea green', 'blue-purple': 'Indigo', 'white-black': 'Gray',
-    'white-orange': 'Peach', 'white-green': 'Light green', 'white-purple': 'Lavender', 'black-orange': 'Olive brown',
-    'black-green': 'Dark green', 'black-purple': 'Dark purple', 'orange-green': 'Mustard', 'orange-purple': 'Brown', 'green-purple': 'Muddy green',
+    'white-green': 'Light green', 'black-orange': 'Olive brown',
+    'black-green': 'Dark green', 'orange-green': 'Mustard', 'orange-purple': 'Brown', 'green-purple': 'Muddy green',
   },
 
-  // color words in Arabic, Malay and Urdu. Urdu also in Devanagari, which the Hindi voice reads aloud.
+  // ar/ms/ur words; urSay is Devanagari for the Hindi voice
   langs: [
     { id: 'ar', name: 'Arabic', dir: 'rtl' },
     { id: 'ms', name: 'Malay', dir: 'ltr' },
@@ -125,7 +125,7 @@ const DATA = {
     brown: { ar: 'بُنِّيّ', ms: 'Coklat', ur: 'بھورا', urSay: 'भूरा' },
   },
 
-  // fixed voice lines (more are built from the data above, see voiceLines())
+  // fixed voice lines
   say: {
     'locked': 'Finish the one before it first!',
     'find-all': 'You found them all!',
@@ -152,7 +152,7 @@ const DATA = {
   },
 };
 
-// every voice line the app can play: id -> text (tools/gen_voice.py turns these into MP3s)
+// all voice lines: id -> text
 function voiceLines() {
   const L = { ...DATA.say };
   const slug = (n) => n.toLowerCase().replace(/[^a-z0-9]+/g, '-');
@@ -186,7 +186,7 @@ function voiceLines() {
   }
   return L;
 }
-// the Arabic, Malay and Urdu clips (tools/gen_words.py): id -> [language, text to say, text a listener should hear]
+// word clips: id -> [lang, say, heard]
 function wordLines() {
   const L = {};
   for (const [key, w] of Object.entries(DATA.words)) {

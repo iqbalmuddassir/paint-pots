@@ -8,11 +8,15 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const potHex = (p) => Paint.hexOf(Paint.potArr(p));
 
 // ---------- saved progress (this browser only) ----------
-const KEY = 'paintpots-v1', GKEY = 'paintpots-gallery-v1';
+const KEY = 'paintpots-v1', GKEY = 'paintpots-gallery-v1', SKEY = 'paintpots-stickers-v1';
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } };
-const store = Object.assign({ done: {}, stickers: {}, book: {}, mine: [], solved: 0, sound: true, unlockAll: false, langs: true }, load(KEY, {}));
-let gallery = load(GKEY, []);
+const store = Object.assign({ done: {}, book: {}, mine: [], solved: 0, sound: true, unlockAll: false, langs: true }, load(KEY, {}));
+let gallery = load(GKEY, []), stickerSet = load(SKEY, {});
 function save() { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) { toast('Could not save progress in this browser'); } }
+function saveSticker(id, url) {
+  const next = { ...stickerSet, [id]: url };
+  try { localStorage.setItem(SKEY, JSON.stringify(next)); stickerSet = next; return true; } catch (e) { return false; }
+}
 function saveGallery(list) {
   try { localStorage.setItem(GKEY, JSON.stringify(list)); gallery = list; return true; } catch (e) { return false; }
 }
@@ -20,13 +24,27 @@ const stars = () => Object.keys(store.done).length + Object.keys(store.book).len
 function showStars() { $('stars').querySelector('span').textContent = stars(); }
 
 // ---------- sound: voice clips and little effects ----------
+let voiceList = null;
+function loadVoices() {
+  const synth = window.speechSynthesis;
+  if (!synth) return Promise.resolve([]);
+  const now = synth.getVoices();
+  if (now.length) return Promise.resolve(now);
+  return voiceList || (voiceList = new Promise((ok) => {
+    const t = setTimeout(() => ok(synth.getVoices()), 1500);
+    synth.addEventListener('voiceschanged', () => { clearTimeout(t); ok(synth.getVoices()); }, { once: true });
+  }).then((v) => { voiceList = null; return v; }));
+}
+loadVoices();
 const Sound = {
   ctx: null, buf: {}, pending: {}, playing: [], timers: [], token: null, swishGain: null, swishFilter: null,
   unlock() {
-    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
+    if (window.speechSynthesis && !this.primed) { this.primed = true; const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); }
+    if (this.ctx) { if (this.ctx.state !== 'running' && this.ctx.state !== 'closed') this.ctx.resume(); return; }
     const C = window.AudioContext || window.webkitAudioContext;
     if (!C) return;
     try {
+      if (navigator.audioSession) navigator.audioSession.type = 'playback';
       this.ctx = new C();
       const len = this.ctx.sampleRate * 2, b = this.ctx.createBuffer(1, len, this.ctx.sampleRate), d = b.getChannelData(0);
       let v = 0;
@@ -64,15 +82,17 @@ const Sound = {
     this.timers.forEach(clearTimeout); this.timers = [];
     this.playing.forEach((s) => { try { s.stop(); } catch (e) { /* already stopped */ } }); this.playing = [];
   },
-  // device voice for the Arabic, Malay and Urdu words until their clips are ready
-  speak(id) {
+  // device voice for ar/ms/ur words
+  async speak(id) {
     const synth = window.speechSynthesis;
-    if (!synth || !store.sound) return Promise.resolve(!!synth);
+    if (!store.sound) return false;
+    if (!synth) return this.say([id], null, true);
     const [lang, key] = [id.slice(2, 4), id.slice(5)], w = DATA.words[key];
-    const voices = synth.getVoices(), pick = (pre) => voices.filter((v) => (v.lang || '').toLowerCase().replace('_', '-').startsWith(pre));
+    const voices = await loadVoices(), pick = (pre) => voices.filter((v) => (v.lang || '').toLowerCase().replace('_', '-').startsWith(pre));
     let list = pick(lang), text = w[lang];
     if (!list.length && lang === 'ms') list = pick('id');
-    if (!list.length && lang === 'ur') { list = pick('hi'); text = w.urSay; }
+    if (!list.length && lang === 'ur' && pick('hi').length) { list = pick('hi'); text = w.urSay; }
+    if (!list.length) return this.say([id], null, true);
     const score = (v) => (/premium|enhanced|natural|neural/i.test(v.name) ? 4 : 0) + (/google/i.test(v.name) ? 2 : 0) + (v.localService ? 0 : 1);
     const voice = list.sort((a, b) => score(b) - score(a))[0];
     const u = new SpeechSynthesisUtterance(text);
@@ -80,15 +100,18 @@ const Sound = {
     if (voice) u.voice = voice;
     u.rate = 0.85; u.pitch = 1.1;
     return new Promise((ok) => {
+      let t = 0;
       const done = (v) => { if (this.spoken === ok) { this.spoken = null; clearTimeout(t); ok(v); } };
-      const t = setTimeout(() => done(true), 4000);
+      const limit = (ms) => { clearTimeout(t); t = setTimeout(() => { synth.cancel(); done(true); }, ms); };
+      limit(6000);
       this.spoken = ok;
+      u.onstart = () => limit(4000);
       u.onend = () => setTimeout(() => done(true), 200);
       u.onerror = () => done(true);
       synth.speak(u);
     });
   },
-  // one item after another: English clips and device-spoken words
+  // clips and device words in order
   async seq(ids, onItem) {
     this.hush();
     const my = (this.seqToken = {});
@@ -100,7 +123,7 @@ const Sound = {
     }
     return true;
   },
-  // play clips one after another; onItem(i) fires as clip i starts; resolves true if all of it played
+  // clips in order; true if all played
   async say(ids, onItem, inSeq) {
     if (!store.sound) return false;
     this.unlock();
@@ -171,7 +194,7 @@ const speaker = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4
 const tick = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const lock = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" fill="currentColor"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2.4"/></svg>';
 const starSvg = '<svg viewBox="0 0 20 20"><path d="M10 0l2.6 7.4L20 10l-7.4 2.6L10 20l-2.6-7.4L0 10l7.4-2.6z" fill="#ffd400" stroke="#d9a300" stroke-width=".8"/></svg>';
-const rainbow = '<svg viewBox="0 0 120 64" width="96" height="52" aria-hidden="true">' + ['#dc1450', '#ff772e', '#ffd400', '#71ad3b', '#2a5fd6', '#50367f'].map((c, i) => `<path d="M${8 + i * 6} 60a${52 - i * 6} ${52 - i * 6} 0 0 1 ${104 - i * 12} 0" fill="none" stroke="${c}" stroke-width="6.5"/>`).join('') + '</svg>';
+const rainbow = '<svg viewBox="0 0 120 64" width="96" height="52" aria-hidden="true">' + ['red', 'orange', 'yellow', 'green', 'blue', 'purple'].map(potHex).map((c, i) => `<path d="M${8 + i * 6} 60a${52 - i * 6} ${52 - i * 6} 0 0 1 ${104 - i * 12} 0" fill="none" stroke="${c}" stroke-width="6.5"/>`).join('') + '</svg>';
 function ingredients(r) {
   return Object.entries(r).map(([k, a]) => `<span style="white-space:nowrap">${a < 1 ? 'a dot of' : a} <u class="dot" style="background:${DATA.pigments[k].hex}"></u>${k}</span>`).join(' + ');
 }
@@ -196,7 +219,7 @@ function ask(msg, yes) {
 // ---------- the mixer: palette, pots and stirring ----------
 const SPARKS = [[12, 18], [82, 16], [86, 60], [14, 60], [46, 8], [62, 76]];
 function Mixer(root, opt) {
-  // opt: pots [key], once (each pot squeezed once), sizes (scoop/dot toggle), onReveal(res), onAdd(pot)
+  // opt: pots, once, sizes, onReveal, onAdd
   root.innerHTML = `<div class="mixer"><div><div class="pal">
     <svg viewBox="0 0 300 200" aria-hidden="true"><ellipse cx="153" cy="106" rx="146" ry="93" fill="#000" opacity=".16"/><path d="M150 6C232 6 296 46 296 100s-64 94-146 94S4 154 4 100 68 6 150 6Z" fill="#fbfbfe"/><ellipse cx="150" cy="100" rx="123" ry="82" fill="#f2f2f8" stroke="#e1e2ee" stroke-width="2"/><circle cx="260" cy="152" r="10" fill="#d9dbea"/><circle cx="260" cy="150" r="9" style="fill:var(--bg)"/></svg>
     <canvas aria-label="Paint palette. Drag on the paint to stir it."></canvas>
@@ -227,7 +250,8 @@ function Mixer(root, opt) {
     const sw = q('.sw'), rt = q('.rt'), mb = q('.meter i');
     q('.hint').classList.toggle('off', kinds() < 2 || pal.stirred > 0 || m.done);
     if (pal.empty()) { sw.style.background = 'transparent'; rt.textContent = opt.once ? 'Tap the pots to squeeze the paint' : 'Pick some paints'; mb.style.width = '0'; return; }
-    sw.style.background = Paint.hexOf(Paint.scoopsArr(m.counts));
+    const ks = Object.keys(m.counts);
+    sw.style.background = opt.once && !m.done && ks.length > 1 ? `linear-gradient(90deg,${ks.map((k, i) => `${potHex(k)} ${i * 50}% ${i * 50 + 50}%`).join(',')})` : Paint.hexOf(Paint.scoopsArr(m.counts));
     if (kinds() < 2) { rt.textContent = opt.once ? 'Now squeeze the other pot' : 'Add another paint'; mb.style.width = '0'; return; }
     const u = pal.unmixed();
     mb.style.width = m.done ? '100%' : (Math.max(0, Math.min(0.97, 1 - (u - 0.035) / (m.unmix0 - 0.035))) * 100).toFixed(0) + '%';
@@ -340,9 +364,11 @@ async function pageData(key, studio) {
   const id = key + (studio ? ':s' : ':l');
   if (pageCache[id]) return pageCache[id];
   const p = DATA.pages[key], S = 420;
-  const txt = await (await fetch(`media/pages/${key}.svg`)).text();
-  const doc = new DOMParser().parseFromString(txt, 'image/svg+xml');
+  const r = await fetch(`media/pages/${key}.svg`);
+  if (!r.ok) throw new Error(key);
+  const doc = new DOMParser().parseFromString(await r.text(), 'image/svg+xml');
   const svg = doc.documentElement;
+  if (svg.nodeName !== 'svg' || !doc.getElementById('color')) throw new Error(key);
   svg.setAttribute('viewBox', '2 2 68 68');
   svg.removeAttribute('width'); svg.removeAttribute('height'); svg.removeAttribute('id');
   const color = doc.getElementById('color');
@@ -373,16 +399,28 @@ async function pageData(key, studio) {
     mask = bands.map((v) => (v ? 1 : 0));
   } else {
     const want = p.paint.map(norm), els = shapes.filter((e) => want.includes(norm(e.getAttribute('fill'))));
-    const d = await raster(els);
+    const first = shapes.indexOf(els[0]);
+    const under = shapes.slice(0, Math.max(0, first)), over = shapes.filter((e, i) => i > first && !els.includes(e));
+    const d = await raster(els), o = over.length ? await raster(over) : null;
     mask = new Uint8Array(S * S);
-    for (let i = 0; i < S * S; i++) mask[i] = d[i * 4 + 3] > 120 ? 1 : 0;
+    for (let i = 0; i < S * S; i++) mask[i] = d[i * 4 + 3] > 120 && !(o && o[i * 4 + 3] > 120) ? 1 : 0;
+    if (under.length) {
+      // shapes under the paint stay hidden where the paint goes
+      const NS = 'http://www.w3.org/2000/svg', mk = doc.createElementNS(NS, 'mask'), bg = doc.createElementNS(NS, 'rect');
+      mk.setAttribute('id', 'pp-under'); mk.setAttribute('maskUnits', 'userSpaceOnUse');
+      for (const [k, v] of [['x', 0], ['y', 0], ['width', 72], ['height', 72], ['fill', '#fff']]) bg.setAttribute(k, v);
+      mk.appendChild(bg);
+      els.forEach((e) => { const c = e.cloneNode(); c.setAttribute('fill', '#000'); c.removeAttribute('stroke'); mk.appendChild(c); });
+      svg.insertBefore(mk, svg.firstChild);
+      under.forEach((e) => e.setAttribute('mask', 'url(#pp-under)'));
+    }
     els.forEach((e) => e.remove());
   }
   return (pageCache[id] = { overlay: new XMLSerializer().serializeToString(svg), mask, bands, paper: p.paper || null });
 }
 
 function Painter(root, opt) {
-  // opt: pots [{id, a, hex, label}], page key or null, studio, onProgress(paper), onEmpty()
+  // opt: pots, page, studio, onProgress
   root.innerHTML = `<div class="painter"><div class="paper"><canvas></canvas><div class="ov"></div><div class="cursor"></div></div><div class="side">
     <div class="pots">${opt.pots.map((p, i) => `<button class="pot" type="button" data-i="${i}">${potSvg(p.hex)}${esc(p.label)}</button>`).join('')}</div>
     ${opt.studio ? `<div class="sizes" role="group" aria-label="Brush size">${[9, 16, 28].map((s, i) => `<button type="button" data-r="${s}" aria-pressed="${i === 1}" aria-label="${['Small', 'Medium', 'Big'][i]} brush"><i style="width:${8 + i * 8}px;height:${8 + i * 8}px"></i></button>`).join('')}</div>` : ''}
@@ -398,7 +436,7 @@ function Painter(root, opt) {
     loading = true;
     let d = null;
     if (key) {
-      try { d = await pageData(key, opt.studio); } catch (e) { if (req === pageReq) { loading = false; toast('Could not load the picture. Check the connection.'); } return false; }
+      try { d = await pageData(key, opt.studio); } catch (e) { if (req === pageReq && alive) { loading = false; toast('Could not load the picture. Check the connection.'); } return false; }
       if (!alive || req !== pageReq) return false;
     }
     q('.ov').innerHTML = d ? d.overlay : '';
@@ -462,8 +500,8 @@ function Painter(root, opt) {
   const up = (e) => { if (e.pointerId !== pid) return; pid = null; if (!paper.down) return; paper.end(); Sound.swish(0); kick(); if (opt.onProgress) opt.onProgress(paper); };
   box.addEventListener('pointerup', up);
   box.addEventListener('pointercancel', up);
-  box.addEventListener('pointerleave', () => { cur.style.opacity = 0; });
-  // a picture of the painting with its outline, for stickers and the gallery
+  box.addEventListener('pointerleave', (e) => { if (pid === null || e.pointerId === pid) cur.style.opacity = 0; });
+  // painting plus outline as an image
   async function picture(size = 512, type = 'image/jpeg') {
     paper.render(true);
     const blank = () => {
@@ -612,7 +650,7 @@ function lesson(id) {
       let squeezed = 0;
       const mx = Mixer($('mx'), {
         pots: [s.a, s.b], once: true,
-        onAdd() { squeezed++; if (squeezed === 2) setTimeout(() => Sound.say(['stir']), 700); },
+        onAdd() { squeezed++; const g = gen; if (squeezed === 2) setTimeout(() => { if (g === gen) Sound.say(['stir']); }, 700); },
         onReveal() {
           const right = st.guess === s.color;
           Sound.say(['mix-' + s.id, ...(st.guess ? (right ? ['guessed'] : []) : [])]);
@@ -675,16 +713,25 @@ function lesson(id) {
         },
       });
       pt.extra.innerHTML = `<div class="res"><div style="flex:1"><div class="rt" style="font-size:19px">${rain ? 'Fill every stripe' : 'Fill the picture'}</div><div class="meter"><i></i></div></div></div><p class="csub" style="margin:0">Tap a pot to dip the brush.</p>`;
-      pt.ready.then(() => { pt.root.querySelectorAll('.pot').forEach((b) => b.classList.add('dipme')); });
+      const g = gen;
+      const loaded = (ok) => {
+        if (g !== gen) return;
+        if (ok) { if (!pt.root.querySelector('.pot.on')) pt.root.querySelectorAll('.pot').forEach((b) => b.classList.add('dipme')); return; }
+        const r = document.createElement('button');
+        r.className = 'go'; r.type = 'button'; r.textContent = 'Try again';
+        r.onclick = () => { r.remove(); pt.setPage(s.page).then(loaded); };
+        pt.extra.appendChild(r);
+      };
+      pt.ready.then(loaded);
       current = pt;
     },
     sticker() {
       const first = !store.done[s.id];
       store.done[s.id] = true;
-      if (st.sticker) store.stickers[s.id] = st.sticker;
+      if (st.sticker && !saveSticker(s.id, st.sticker)) { st.sticker = null; toast('No room to keep the sticker in this browser'); }
       save(); showStars();
       const nxt = DATA.steps[si + 1];
-      root.innerHTML = `<div class="reward"><p class="lead">You got a sticker!</p><img src="${st.sticker || 'media/meet/star.svg'}" alt="Your painting">
+      root.innerHTML = `<div class="reward"><p class="lead">You got a sticker!</p><img src="${esc(st.sticker || 'media/meet/star.svg')}" alt="Your painting">
         <div class="row" style="justify-content:center">${nxt ? `<button class="go" type="button" id="nx">Next: ${nxt.kind === 'rainbow' ? 'Rainbow' : nxt.kind === 'mix' ? N[nxt.a] + ' + ' + nxt.b : N[nxt.color]}</button>` : '<button class="go" type="button" id="nx">Open the recipe book</button>'}<button class="plain" type="button" id="pathb">Back to the path</button></div></div>`;
       Sound.say(['sticker', ...(nxt ? [] : ['book-open'])]);
       if (first) Sound.chime();
@@ -701,11 +748,12 @@ const thingName = (k) => thingNames[k] || k[0].toUpperCase() + k.slice(1).replac
 let labTarget = null; // a recipe book color to make, set from the book
 function bookList() { const out = []; for (const [, items] of DATA.book) for (const [name, r] of items) out.push({ name, r }); return out; }
 function unlockBook(res) {
-  for (const b of bookList()) {
-    if (store.book[b.name]) continue;
-    if (Paint.closeTo(res.a, Paint.arr(b.r))) { store.book[b.name] = true; save(); showStars(); toast(`${b.name} is now in your recipe book!`); return b.name; }
-  }
-  return null;
+  const lab = Paint.exact(res.a).OKLab, far = (b) => { const q = Paint.exact(Paint.arr(b.r)).OKLab; return Math.hypot(lab[0] - q[0], lab[1] - q[1], lab[2] - q[2]); };
+  const locked = bookList().filter((b) => !store.book[b.name]);
+  const b = locked.find((x) => x.name === res.name) || locked.filter((x) => far(x) < 0.03).sort((x, y) => far(x) - far(y))[0];
+  if (!b) return null;
+  store.book[b.name] = true; save(); showStars(); toast(`${b.name} is now in your recipe book!`);
+  return b.name;
 }
 function lab() {
   const root = $('lab');
@@ -717,8 +765,8 @@ function lab() {
     onReveal(res) {
       unlockBook(res);
       if (mode === 'ch' && target && !solved) {
-        if (Paint.closeTo(res.a, Paint.arr(target.r), 0.035)) {
-          solved = true; clearTimeout(timer); mx.glow(null);
+        if (res.name === target.name || Paint.closeTo(res.a, Paint.arr(target.r), 0.035)) {
+          solved = true; clearTimeout(timer); mx.glow(null); mx.say(target.name + ' it is!');
           store.solved++; store.book[target.name] = true; save(); showStars();
           $('ct').textContent = `You made ${target.name.toLowerCase()}!`; $('cs').textContent = 'Tap New challenge for another one.';
           Sound.say(['is-' + slug(target.name), 'yay']);
@@ -795,9 +843,16 @@ function studio() {
   }));
   $('undo').onclick = () => { if (!pt.paper.undo()) toast('Nothing to undo'); };
   $('wipe').onclick = () => pt.paper.wipe();
+  let saving = false;
   $('keep').onclick = async () => {
+    if (saving) return;
+    saving = true;
+    const g = gen;
     let url;
-    try { url = await pt.picture(512); } catch (e) { toast('Could not make a picture of this painting'); return; }
+    try { url = await pt.picture(512); } catch (e) { url = null; }
+    saving = false;
+    if (g !== gen) return;
+    if (!url) { toast('Could not make a picture of this painting'); return; }
     if (gallery.length >= 24) { toast('My paintings is full. Delete one to save a new one.'); return; }
     if (saveGallery([{ id: Date.now(), url }, ...gallery])) { Sound.say(['painting-saved']); toast('Saved to My paintings'); }
     else toast('There is no room to save it in this browser. Delete an old painting first.');
@@ -828,8 +883,8 @@ function book() {
 function stickers() {
   $('stickers').innerHTML = DATA.steps.map((s) => {
     const label = s.kind === 'rainbow' ? 'Rainbow' : N[s.color];
-    const img = store.stickers[s.id];
-    return `<figure>${img ? `<img src="${img}" alt="Your ${esc(label.toLowerCase())} painting">` : `<div class="empty">${lock}</div>`}<figcaption>${esc(label)}</figcaption></figure>`;
+    const img = stickerSet[s.id];
+    return `<figure>${img ? `<img src="${esc(img)}" alt="Your ${esc(label.toLowerCase())} painting">` : `<div class="empty">${lock}</div>`}<figcaption>${esc(label)}</figcaption></figure>`;
   }).join('');
   $('stickers').querySelectorAll('.empty svg').forEach((s) => { s.style.width = '36px'; });
 }
@@ -837,11 +892,11 @@ function stickers() {
 function galleryScreen() {
   const root = $('gallery');
   if (!gallery.length) { root.innerHTML = '<p class="lead">No paintings yet.</p><p class="csub">Paint something in the studio and tap Save.</p><div class="foot" style="justify-content:flex-start"><button class="go" type="button" data-go="studio">Go to the studio</button></div>'; return; }
-  root.innerHTML = `<div class="gal">${gallery.map((g, i) => `<button type="button" data-i="${i}" aria-label="Painting ${i + 1}"><img src="${g.url}" alt=""></button>`).join('')}</div>`;
+  root.innerHTML = `<div class="gal">${gallery.map((g, i) => `<button type="button" data-i="${i}" aria-label="Painting ${i + 1}"><img src="${esc(g.url)}" alt=""></button>`).join('')}</div>`;
   root.querySelectorAll('.gal button').forEach((b) => b.addEventListener('click', () => {
     const g = gallery[+b.dataset.i], v = document.createElement('div');
     v.className = 'view';
-    v.innerHTML = `<div><img src="${g.url}" alt="Your painting"><div class="row">${top === self ? '<button class="alt" type="button" data-a="dl">Download</button>' : ''}<button class="plain" type="button" data-a="del">Delete</button><button class="go" type="button" data-a="x">Close</button></div></div>`;
+    v.innerHTML = `<div><img src="${esc(g.url)}" alt="Your painting"><div class="row">${top === self ? '<button class="alt" type="button" data-a="dl">Download</button>' : ''}<button class="plain" type="button" data-a="del">Delete</button><button class="go" type="button" data-a="x">Close</button></div></div>`;
     v.addEventListener('click', (e) => {
       const a = e.target.closest('button')?.dataset.a;
       if (e.target === v || a === 'x') v.remove();
@@ -854,7 +909,7 @@ function galleryScreen() {
 }
 
 // ----- colors in other languages -----
-const DEVICE_WORDS = true; // the device voice speaks the Arabic, Malay and Urdu words for now
+const DEVICE_WORDS = true; // device voice for ar/ms/ur
 const WORD_ORDER = ['red', 'blue', 'purple', 'yellow', 'orange', 'green', 'white', 'pink', 'black', 'gray', 'brown'];
 const clipFor = (c, l) => (l === 'en' ? (c === 'colors' ? 'colors' : 'pot-' + c) : `w:${l}-${c}`);
 function wordBtn(c, l, cls) {
@@ -868,11 +923,13 @@ function langRow(c) {
   if (!store.langs) return '';
   return `<div class="langs">${DATA.langs.map((l) => wordBtn(c, l.id, 'lchip')).join('')}</div>`;
 }
+let wordCall = 0;
 function sayWords(btns) {
-  btns.forEach((b) => b.classList.remove('on'));
+  const my = ++wordCall;
+  document.querySelectorAll('.lchip.on, .chip.on, .wl.on').forEach((b) => b.classList.remove('on'));
   return Sound[DEVICE_WORDS ? 'seq' : 'say'](btns.map((b) => clipFor(b.dataset.c, b.dataset.l)), (i) => {
     btns.forEach((b, j) => b.classList.toggle('on', i === j));
-  }).then((ok) => { btns.forEach((b) => b.classList.remove('on')); return ok; });
+  }).then((ok) => { if (my === wordCall) btns.forEach((b) => b.classList.remove('on')); return ok; });
 }
 function bindLangRow(root) {
   root.querySelectorAll('.lchip').forEach((b) => b.addEventListener('click', () => {
@@ -881,8 +938,9 @@ function bindLangRow(root) {
   }));
 }
 function inkFor(hex) {
-  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.5 ? '#1d1a3a' : '#ffffff';
+  const lum = (h) => { const [r, g, b] = [1, 3, 5].map((i) => { const c = parseInt(h.slice(i, i + 2), 16) / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const L = lum(hex), dark = (L + 0.05) / (lum('#1d1a3a') + 0.05), light = 1.05 / (L + 0.05);
+  return dark >= light ? '#1d1a3a' : '#ffffff';
 }
 function words() {
   const root = $('words'), all = ['en', ...DATA.langs.map((l) => l.id)];
@@ -915,18 +973,22 @@ function words() {
 function grownUps() {
   const root = $('grown');
   root.innerHTML = `<p>This part is for grown-ups. Press and hold the button to open it.</p><button class="plain hold" type="button" id="hold">Press and hold<i></i></button>`;
-  let t = 0, start = 0;
-  const bar = root.querySelector('.hold i'), btn = $('hold');
-  const stop = () => { cancelAnimationFrame(t); bar.style.width = '0'; };
+  let t = 0, start = 0, pid = null, key = false;
+  const bar = root.querySelector('.hold i'), btn = $('hold'), g = gen;
+  const stop = () => { cancelAnimationFrame(t); t = 0; pid = null; key = false; bar.style.width = '0'; };
   const tickHold = () => {
+    if (g !== gen) return;
     const p = (Date.now() - start) / 1500;
     bar.style.width = Math.min(100, p * 100) + '%';
     if (p >= 1) { stop(); grownPanel(); return; }
     t = requestAnimationFrame(tickHold);
   };
-  btn.addEventListener('pointerdown', () => { start = Date.now(); tickHold(); });
-  for (const e of ['pointerup', 'pointerleave', 'pointercancel']) btn.addEventListener(e, stop);
-  btn.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); grownPanel(); } });
+  const begin = () => { cancelAnimationFrame(t); start = Date.now(); tickHold(); };
+  btn.addEventListener('pointerdown', (e) => { if (pid !== null || key) return; pid = e.pointerId; begin(); });
+  for (const n of ['pointerup', 'pointerleave', 'pointercancel']) btn.addEventListener(n, (e) => { if (e.pointerId === pid) stop(); });
+  btn.addEventListener('keydown', (e) => { if (e.key !== 'Enter' && e.key !== ' ') return; e.preventDefault(); if (!key && pid === null && !e.repeat) { key = true; begin(); } });
+  btn.addEventListener('keyup', (e) => { if (key && (e.key === 'Enter' || e.key === ' ')) stop(); });
+  btn.addEventListener('blur', () => { if (key) stop(); });
 }
 function grownPanel() {
   const root = $('grown');
@@ -941,7 +1003,8 @@ function grownPanel() {
   $('gLangs').onclick = () => { store.langs = !store.langs; save(); grownPanel(); };
   $('gUnlock').onclick = () => { store.unlockAll = !store.unlockAll; save(); grownPanel(); };
   $('gReset').onclick = () => ask('Reset all progress, stickers and saved paints?', () => {
-    Object.assign(store, { done: {}, stickers: {}, book: {}, mine: [], solved: 0, unlockAll: false });
+    Object.assign(store, { done: {}, book: {}, mine: [], solved: 0, unlockAll: false });
+    stickerSet = {}; try { localStorage.removeItem(SKEY); } catch (e) { /* ignore */ }
     save(); showStars(); toast('Progress reset'); grownPanel();
   });
 }
@@ -950,6 +1013,7 @@ function setSound(on) {
   store.sound = on; save();
   $('snd').setAttribute('aria-pressed', on);
   if (!on) { Sound.hush(); Sound.swish(0); }
+  if ($('gSound')) $('gSound').textContent = on ? 'Turn sound off' : 'Turn sound on';
 }
 $('snd').onclick = () => setSound(!store.sound);
 

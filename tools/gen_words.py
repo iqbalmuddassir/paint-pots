@@ -1,10 +1,4 @@
-"""Make the Arabic, Malay and Urdu color words in media/words with Chatterbox Multilingual (MIT).
-
-Each word gets several takes. Whisper finds the word in each take (with word timings), the take is cut down
-to that first saying of the word, and the cut clip is transcribed again. The closest one is kept, so a repeated,
-mumbled or wrong take is never used. Only words whose text changed are remade, plus any ids given as arguments.
-Run from tools/: .venv-cb/bin/python gen_words.py [id ...]
-"""
+"""Arabic, Malay and Urdu word clips with Chatterbox; Whisper picks the best take."""
 import difflib, json, os, subprocess, sys, tempfile, unicodedata
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -12,6 +6,7 @@ OUT = os.path.join(HERE, '..', 'media', 'words')
 TAKES = 8
 # Chatterbox language for each app language; Urdu is read by the Hindi voice from Devanagari spelling
 TTS_LANG = {'ar': 'ar', 'ms': 'ms', 'ur': 'hi'}
+SETTINGS = f'{sorted(TTS_LANG.items())} takes{TAKES} cfg0/.3/.5 temp.6/.8 trim-45dB I-17 V5'
 
 
 def lines():
@@ -21,8 +16,8 @@ def lines():
 
 def plain(s):
     s = unicodedata.normalize('NFKD', s)
-    s = ''.join(c for c in s if not unicodedata.combining(c) and c not in '\u0640')
-    return ''.join(c for c in s.lower() if c.isalnum())
+    s = ''.join(c for c in s if c != '\u0640' and not ('\u064b' <= c <= '\u0652' or c == '\u0670'))
+    return ''.join(c for c in s.lower() if c.isalnum() or unicodedata.category(c) in ('Mn', 'Mc'))
 
 
 def sim(said, heard):
@@ -44,7 +39,7 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     done_path = os.path.join(OUT, 'lines.json')
     done = json.load(open(done_path)) if os.path.exists(done_path) else {}
-    todo = {k: v for k, v in want.items() if done.get(k) != v or not os.path.exists(os.path.join(OUT, k + '.mp3')) or k in sys.argv[1:]}
+    todo = {k: v for k, v in want.items() if done.get(k) != v or not os.path.exists(os.path.join(OUT, k + '.mp3')) or k in sys.argv[1:] or done.get('_settings') != SETTINGS}
     for f in os.listdir(OUT):
         if f.endswith('.mp3') and f[:-4] not in want:
             os.remove(os.path.join(OUT, f))
@@ -90,6 +85,7 @@ def main():
             done[key] = want[key]
             json.dump(done, open(done_path, 'w'), ensure_ascii=False, indent=1)
     done = {k: v for k, v in done.items() if k in want}
+    done['_settings'] = SETTINGS
     json.dump(done, open(done_path, 'w'), ensure_ascii=False, indent=1)
     print(f'{len(want)} words, {len(todo)} made')
 

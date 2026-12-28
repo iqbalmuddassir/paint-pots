@@ -12,13 +12,14 @@ A color-learning web app for young kids (about 3 to 7): meet colors, paint pictu
 
 | Path | What it is |
 | --- | --- |
-| `index.html` | Page, all CSS, screen sections. One `<section class="scr">` per screen; the first child of each is that screen's dynamic root. |
+| `index.html` | Page, all CSS, screen sections. One `<section class="scr">` per screen; the first child of each is that screen's dynamic root, except home, whose doors are static. |
 | `app.js` | Screens, routing (`#home`, `#learn`, `#lesson-<id>`, `#lab`, `#studio`, `#book`, `#stickers`, `#gallery`, `#words`, `#grown-ups`), sound, Mixer, Painter. |
 | `paint.js` | Paint engine: `Paint.Palette` (stir sim), `Paint.Paper` (bristle brush), color naming. Pigments are 5 fields: red, yellow, blue, white, black. |
 | `data.js` | All content: pigments, pots, lessons, pictures, recipe book, color words, voice line text. Also runs in Node for the tools. |
 | `vendor/spectral.js` | spectral.js 3.0.0 (Kubelka-Munk mixing). Don't edit. |
 | `media/meet`, `media/pages` | OpenMoji SVGs (CC BY-SA 4.0). Fetched by `tools/fetch_art.py`. |
-| `media/voice` | English clips (Kokoro). `media/words`: Arabic, Malay, Urdu clips (Chatterbox). Each has a `lines.json` of the text it was made from. |
+| `media/voice` | English clips (Kokoro). `media/words`: Arabic, Malay, Urdu clips (Chatterbox). Each has a `lines.json` of the text and `_settings` it was made with. |
+| `fonts/` | Self-hosted OFL fonts and `fonts.css`. Never load fonts from Google. |
 
 ## Rules
 
@@ -42,4 +43,3 @@ A color-learning web app for young kids (about 3 to 7): meet colors, paint pictu
 
 1. `node tools/check_colors.js`, browser check, code review with all findings fixed.
 2. Commit to `main` and push; GitHub Pages deploys it.
-3. Update the private Claude artifact copy of the app (`publish_files`, at most 256 files per call).
