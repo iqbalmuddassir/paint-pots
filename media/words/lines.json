@@ -179,5 +179,5 @@
   "पीला",
   "पीला"
  ],
- "_settings": "[('ar', 'ar'), ('ms', 'ms'), ('ur', 'hi')] takes8 cfg0/.3/.5 temp.6/.8 trim-45dB I-17 V5"
+ "_settings": "[('ar', 'ar'), ('ms', 'ms'), ('ur', 'hi')] takes8 cfg0/.3/.5 temp.6/.8 tail-50dB120ms I-17 V5"
 }

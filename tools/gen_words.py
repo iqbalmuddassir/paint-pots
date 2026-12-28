@@ -6,7 +6,7 @@ OUT = os.path.join(HERE, '..', 'media', 'words')
 TAKES = 8
 # Chatterbox language for each app language; Urdu is read by the Hindi voice from Devanagari spelling
 TTS_LANG = {'ar': 'ar', 'ms': 'ms', 'ur': 'hi'}
-SETTINGS = f'{sorted(TTS_LANG.items())} takes{TAKES} cfg0/.3/.5 temp.6/.8 trim-45dB I-17 V5'
+SETTINGS = f'{sorted(TTS_LANG.items())} takes{TAKES} cfg0/.3/.5 temp.6/.8 tail-50dB120ms I-17 V5'
 
 
 def lines():
@@ -22,6 +22,24 @@ def plain(s):
 
 def sim(said, heard):
     return difflib.SequenceMatcher(None, plain(said), plain(heard)).ratio()
+
+
+def tighten(x, sr, after):
+    # end at the first 120 ms of quiet after the word, then fade
+    import numpy as np
+    hop = int(sr * 0.02)
+    db = [20 * np.log10(np.sqrt(np.mean(x[i:i + hop] ** 2)) + 1e-9) for i in range(0, len(x), hop)]
+    start, run, end = max(0, int(after * sr) // hop), 0, len(db)
+    for j in range(start, len(db)):
+        run = run + 1 if db[j] < -50 else 0
+        if run == 6:
+            end = j - 5
+            break
+    n = min(len(x), end * hop + int(sr * 0.08))
+    y = x[:n].copy()
+    f = min(n, int(sr * 0.04))
+    y[n - f:] *= np.linspace(1, 0, f, dtype=y.dtype)
+    return y
 
 
 def to_mp3(wav, mp3):
@@ -64,8 +82,9 @@ def main():
                         continue
                     # the shortest run of words from the start that matches the word best
                     k = max(range(1, min(4, len(words)) + 1), key=lambda i: (round(sim(''.join(w.word for w in words[:i]), heard), 2), -i))
-                    a, b = max(0.0, words[0].start - 0.08), words[k - 1].end + 0.2
-                    cut = wav[:, int(a * tts.sr):int(b * tts.sr)]
+                    a = max(0.0, words[0].start - 0.08)
+                    rest = wav[0, int(a * tts.sr):].numpy()
+                    cut = torch.from_numpy(tighten(rest, tts.sr, words[k - 1].end - a - 0.15)).unsqueeze(0)
                     path = os.path.join(d, f'{t}.wav')
                     torchaudio.save(path, cut, tts.sr)
                     segs, _ = asr.transcribe(path, language=TTS_LANG[lang], beam_size=5)
