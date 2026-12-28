@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<defs>
+<circle id="r" cx="24" cy="25" r="15"/><circle id="y" cx="40" cy="25" r="15"/><circle id="b" cx="32" cy="39" r="15"/>
+<clipPath id="cr"><use href="#r"/></clipPath><clipPath id="cy"><use href="#y"/></clipPath><clipPath id="cb"><use href="#b"/></clipPath>
+</defs>
+<path d="M6 5 58 3.5 60 58 4.5 60Z" fill="#fffdf8" stroke="#13294b" stroke-width="2.5" stroke-linejoin="round"/>
+<use href="#r" fill="#dc1450"/><use href="#y" fill="#ffd400"/><use href="#b" fill="#2a5fd6"/>
+<g clip-path="url(#cr)"><use href="#y" fill="#ff772e"/><use href="#b" fill="#50367f"/></g>
+<g clip-path="url(#cy)"><use href="#b" fill="#71ad3b"/></g>
+<g clip-path="url(#cr)"><g clip-path="url(#cy)"><use href="#b" fill="#89763f"/></g></g>
+<g fill="none" stroke="#13294b" stroke-width="2"><use href="#r"/><use href="#y"/><use href="#b"/></g>
+</svg>

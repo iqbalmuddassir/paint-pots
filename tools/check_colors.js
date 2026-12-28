@@ -36,6 +36,11 @@ for (const [pair, name] of Object.entries(DATA.pairNames)) {
   if (b && !Paint.closeTo(Paint.scoopsArr({ [x]: 1, [y]: 1 }), b.a)) fail(`pair ${pair} reuses the book name ${name} for another color`);
 }
 for (const k of ['palette', 'paintbrush', 'star', 'rainbow', 'globe']) if (!fs.existsSync(path.join(__dirname, '../media/meet', k + '.svg'))) fail('picture missing: ' + k);
+const fav = fs.readFileSync(path.join(__dirname, '../favicon.svg'), 'utf8').toLowerCase();
+for (const c of [{ red: 1 }, { yellow: 1 }, { blue: 1 }, { red: 1, yellow: 1 }, { yellow: 1, blue: 1 }, { red: 1, blue: 1 }, { red: 1, yellow: 1, blue: 1 }]) {
+  const hex = Paint.hexOf(Paint.scoopsArr(c)).toLowerCase();
+  if (!fav.includes(hex)) fail(`favicon.svg is missing ${hex} (${Object.keys(c).join('+')}); redraw it from the engine colors`);
+}
 const voice = JSON.parse(fs.readFileSync(path.join(__dirname, '../media/voice/lines.json'), 'utf8'));
 const lines = require('../data.js').voiceLines();
 for (const id of Object.keys(lines)) if (!fs.existsSync(path.join(__dirname, '../media/voice', id + '.mp3')) || voice[id] !== lines[id]) fail('voice clip missing or old: ' + id);
