@@ -1,0 +1,6 @@
+tools/dl/
+__pycache__/
+.DS_Store
+.claude/
+node_modules/
+tools/.venv*/
