@@ -53,17 +53,59 @@ const Sound = {
   },
   preload(ids) { if (this.ctx) ids.forEach((i) => this.clip(i)); },
   hush() {
+    this.seqToken = {};
+    if (this.spoken) { const f = this.spoken; this.spoken = null; f(false); }
+    if (window.speechSynthesis) speechSynthesis.cancel();
+    this.stopClips();
+  },
+  stopClips() {
     this.token = {};
     if (this.finish) { const f = this.finish; this.finish = null; f(false); }
     this.timers.forEach(clearTimeout); this.timers = [];
     this.playing.forEach((s) => { try { s.stop(); } catch (e) { /* already stopped */ } }); this.playing = [];
   },
+  // device voice for the Arabic, Malay and Urdu words until their clips are ready
+  speak(id) {
+    const synth = window.speechSynthesis;
+    if (!synth || !store.sound) return Promise.resolve(!!synth);
+    const [lang, key] = [id.slice(2, 4), id.slice(5)], w = DATA.words[key];
+    const voices = synth.getVoices(), pick = (pre) => voices.filter((v) => (v.lang || '').toLowerCase().replace('_', '-').startsWith(pre));
+    let list = pick(lang), text = w[lang];
+    if (!list.length && lang === 'ms') list = pick('id');
+    if (!list.length && lang === 'ur') { list = pick('hi'); text = w.urSay; }
+    const score = (v) => (/premium|enhanced|natural|neural/i.test(v.name) ? 4 : 0) + (/google/i.test(v.name) ? 2 : 0) + (v.localService ? 0 : 1);
+    const voice = list.sort((a, b) => score(b) - score(a))[0];
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = voice ? voice.lang : { ar: 'ar-SA', ms: 'ms-MY', ur: 'ur-PK' }[lang];
+    if (voice) u.voice = voice;
+    u.rate = 0.85; u.pitch = 1.1;
+    return new Promise((ok) => {
+      const done = (v) => { if (this.spoken === ok) { this.spoken = null; clearTimeout(t); ok(v); } };
+      const t = setTimeout(() => done(true), 4000);
+      this.spoken = ok;
+      u.onend = () => setTimeout(() => done(true), 200);
+      u.onerror = () => done(true);
+      synth.speak(u);
+    });
+  },
+  // one item after another: English clips and device-spoken words
+  async seq(ids, onItem) {
+    this.hush();
+    const my = (this.seqToken = {});
+    for (let i = 0; i < ids.length; i++) {
+      if (this.seqToken !== my) return false;
+      if (onItem) onItem(i);
+      const ok = ids[i].startsWith('w:') && DEVICE_WORDS ? await this.speak(ids[i]) : await this.say([ids[i]], null, true);
+      if (!ok || this.seqToken !== my) return false;
+    }
+    return true;
+  },
   // play clips one after another; onItem(i) fires as clip i starts; resolves true if all of it played
-  async say(ids, onItem) {
+  async say(ids, onItem, inSeq) {
     if (!store.sound) return false;
     this.unlock();
     if (!this.ctx) return false;
-    this.hush();
+    if (inSeq) this.stopClips(); else this.hush();
     const token = (this.token = {});
     const bufs = await Promise.all(ids.map((i) => this.clip(i)));
     if (this.token !== token || !store.sound) return false;
@@ -812,6 +854,7 @@ function galleryScreen() {
 }
 
 // ----- colors in other languages -----
+const DEVICE_WORDS = true; // the device voice speaks the Arabic, Malay and Urdu words for now
 const WORD_ORDER = ['red', 'blue', 'purple', 'yellow', 'orange', 'green', 'white', 'pink', 'black', 'gray', 'brown'];
 const clipFor = (c, l) => (l === 'en' ? (c === 'colors' ? 'colors' : 'pot-' + c) : `w:${l}-${c}`);
 function wordBtn(c, l, cls) {
@@ -827,7 +870,7 @@ function langRow(c) {
 }
 function sayWords(btns) {
   btns.forEach((b) => b.classList.remove('on'));
-  return Sound.say(btns.map((b) => clipFor(b.dataset.c, b.dataset.l)), (i) => {
+  return Sound[DEVICE_WORDS ? 'seq' : 'say'](btns.map((b) => clipFor(b.dataset.c, b.dataset.l)), (i) => {
     btns.forEach((b, j) => b.classList.toggle('on', i === j));
   }).then((ok) => { btns.forEach((b) => b.classList.remove('on')); return ok; });
 }
